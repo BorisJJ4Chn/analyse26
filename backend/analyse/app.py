@@ -1,0 +1,75 @@
+from analyse import Analyst
+from csv_exporter import CSVExporter
+
+with open('error.log', 'w'):
+    pass
+
+a = Analyst({
+    "users": [
+        "huangzechun",
+        "jiyongxin",
+        "liangyuyao",
+        "luyuncheng",
+        "shiyuxuan",
+        "yaoruixin",
+        "zhangzimo",
+        "songyuda",
+        "gongguoer",
+        "maobingze"
+    ],
+    "robot_ids": [
+        1622,
+        2052,
+        2129,
+        2169,
+        2177,
+        2227,
+        2239,
+        2472,
+        2491,
+        2500,
+        2502,
+        2512,
+        2574,
+        2855,
+        3008,
+        3054,
+        3102,
+        3212,
+        3298,
+        3610,
+        4181,
+        4226,
+        4230,
+        4623,
+        4687,
+        5232,
+        5253,
+        5275,
+        5278,
+        5720,
+        5913,
+        6045,
+        6047,
+        6132,
+        6758,
+        6907,
+        7041,
+        8122,
+        9532,
+        10474,
+        10711,
+        11292
+    ],
+    "regions": [
+        "Northern Lights"
+    ],
+    "match_types": [
+        "Qualification",
+        "Practice"
+    ]
+})
+a.run()
+
+CSVexporter = CSVExporter()
+CSVexporter.export(a, "output.csv")

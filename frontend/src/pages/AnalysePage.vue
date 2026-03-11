@@ -1,0 +1,1114 @@
+<script setup>
+import { ref, onMounted } from 'vue'
+import { request } from '../utils/request'
+
+
+const robotIds = ref([])
+const matchTypes = ref([])
+const selectedRobotIds = ref({})
+const selectedMatchTypes = ref({})
+const results = ref([])
+const loading = ref(false)
+const quickGroups = ref([])
+const currentGroupName = ref('')
+const statSchema = ref([])
+
+// 加载可用数据
+const loadAvailableData = async () => {
+  request.get(`/api/available-data`).then((response) => {
+    const data = response.data
+    robotIds.value = data.robot_ids
+    matchTypes.value = data.match_types
+    
+    // 初始化选中状态字典
+    const robotDict = {}
+    data.robot_ids.forEach(id => {
+      robotDict[id] = false
+    })
+    selectedRobotIds.value = robotDict
+    
+    const matchTypeDict = {}
+    data.match_types.forEach(type => {
+      matchTypeDict[type] = false
+    })
+    selectedMatchTypes.value = matchTypeDict
+  }).catch((error) => {
+    console.error('加载可用数据失败:', error)
+  })
+}
+
+// 获取统计数据
+const getData = async () => {
+  // 检查是否有选中的队号和比赛类型
+  const hasSelectedRobots = Object.values(selectedRobotIds.value).some(value => value)
+  const hasSelectedMatchTypes = Object.values(selectedMatchTypes.value).some(value => value)
+  
+  if (!hasSelectedRobots || !hasSelectedMatchTypes) {
+    return
+  }
+  
+  // 提取选中的队号和比赛类型
+  const selectedRobots = Object.keys(selectedRobotIds.value).filter(key => selectedRobotIds.value[key])
+  const selectedMatchs = Object.keys(selectedMatchTypes.value).filter(key => selectedMatchTypes.value[key])
+  
+  loading.value = true
+  request.post(`/api/statistics`, {
+    robot_ids: selectedRobots,
+    match_types: selectedMatchs,
+    regions: ['Northern Lights']
+  }).then((response) => {
+    const data = response.data
+    results.value = data
+  }).catch((error) => {
+    console.error('获取统计数据失败:', error)
+  }).finally(() => {
+    loading.value = false
+  })
+}
+
+// 提取所有统计项名称
+const getStatNames = () => {
+  if (statSchema.value.length > 0) {
+    return statSchema.value.map(item => item.name);
+  }
+  
+  if (results.value.length === 0) return [];
+  
+  const statNames = new Set();
+  
+  // 遍历第一个机器人的所有统计项
+  const firstRobot = results.value[0];
+  for (const key in firstRobot) {
+    if (key !== '队号') {
+      statNames.add(key);
+    }
+  }
+  
+  return Array.from(statNames);
+};
+
+// 获取统计项的默认排序方式
+const getDefaultSort = (statName) => {
+  if (statSchema.value.length > 0) {
+    const item = statSchema.value.find(item => item.name === statName);
+    return item ? item.default_sort === 'inc' : false;
+  }
+  return false; // 默认降序
+}
+
+// 计算排名
+const calculateRankings = (statName, reverse = undefined) => {
+  // 如果未指定排序方式，使用默认排序方式
+  if (reverse === undefined) {
+    reverse = getDefaultSort(statName);
+  }
+  
+  const values = results.value.map(robot => {
+    const value = robot[statName];
+    if (typeof value === 'object' && value !== null) {
+      if (value.type === 'rangeItem') {
+        return { id: robot['队号'], value: null, of_match: value.of_match };
+      } else if (value.value !== undefined) {
+        // 排除值为0的项
+        if (value.value === 0) {
+          return { id: robot['队号'], value: null, of_match: value.of_match };
+        }
+        return { id: robot['队号'], value: value.value, of_match: value.of_match };
+      } else if (value.numerator !== undefined) {
+        if (value.denominator === 0) {
+          return { id: robot['队号'], value: -Infinity, of_match: value.of_match };
+        }
+        const calculatedValue = value.numerator / value.denominator;
+        // 排除值为0的项
+        if (calculatedValue === 0) {
+          return { id: robot['队号'], value: null, of_match: value.of_match };
+        }
+        return { id: robot['队号'], value: calculatedValue, of_match: value.of_match };
+      }
+    }
+    // 排除值为0的项
+    if (value === 0) {
+      return { id: robot['队号'], value: null, of_match: null };
+    }
+    return { id: robot['队号'], value: value, of_match: null };
+  });
+  
+  // 排序
+  values.sort((a, b) => {
+    if (a.value === null) return 1;
+    if (b.value === null) return -1;
+    return reverse ? a.value - b.value : b.value - a.value;
+  });
+
+  if (reverse) {
+    console.log(reverse, values)
+  }
+  // 计算排名（支持并列）
+  const rankings = {};
+  let currentRank = 1;
+  let previousValue = null;
+  let sameValueCount = 0;
+  
+  values.forEach((item, index) => {
+    if (item.value === null) {
+      rankings[item.id] = null;
+      return;
+    }
+    
+    if (item.value !== previousValue) {
+      currentRank = index + 1 - sameValueCount;
+      sameValueCount = 0;
+    } else {
+      sameValueCount++;
+    }
+    
+    rankings[item.id] = currentRank;
+    previousValue = item.value;
+  });
+  
+  return rankings;
+};
+
+// 计算group内子项的排名
+const calculateGroupItemRankings = (statName, subKey, reverse = undefined) => {
+  // 如果未指定排序方式，使用默认排序方式
+  if (reverse === undefined) {
+    reverse = getDefaultSort(statName);
+  }
+  
+  const values = results.value.map(robot => {
+    const value = robot[statName];
+    if (typeof value === 'object' && value !== null) {
+      const subValue = value[subKey];
+      if (subValue) {
+        if (subValue.value !== undefined) {
+          // 排除值为0的项
+          if (subValue.value === 0) {
+            return { id: robot['队号'], value: null, of_match: subValue.of_match };
+          }
+          return { id: robot['队号'], value: subValue.value, of_match: subValue.of_match };
+        } else if (subValue.numerator !== undefined) {
+          if (subValue.denominator === 0) {
+            return { id: robot['队号'], value: -Infinity, of_match: subValue.of_match };
+          }
+          const calculatedValue = subValue.numerator / subValue.denominator;
+          // 排除值为0的项
+          if (calculatedValue === 0) {
+            return { id: robot['队号'], value: null, of_match: subValue.of_match };
+          }
+          return { id: robot['队号'], value: calculatedValue, of_match: subValue.of_match };
+        }
+      }
+    }
+    return { id: robot['队号'], value: null, of_match: null };
+  });
+  
+  // 排序
+  values.sort((a, b) => {
+    if (a.value === null) return 1;
+    if (b.value === null) return -1;
+    return reverse ? a.value - b.value : b.value - a.value;
+  });
+  
+  // 计算排名（支持并列）
+  const rankings = {};
+  let currentRank = 1;
+  let previousValue = null;
+  let sameValueCount = 0;
+  
+  values.forEach((item, index) => {
+    if (item.value === null) {
+      rankings[item.id] = null;
+      return;
+    }
+    
+    if (item.value !== previousValue) {
+      currentRank = index + 1 - sameValueCount;
+      sameValueCount = 0;
+    } else {
+      sameValueCount++;
+    }
+    
+    rankings[item.id] = currentRank;
+    previousValue = item.value;
+  });
+  
+  return rankings;
+};
+
+// 格式化统计值
+const formatStatValue = (value) => {
+  if (typeof value === 'object' && value !== null) {
+    if (value.type === 'rangeItem') {
+      // 检测无效值
+      if (value.start > 1000000000000 && value.end < -1000000000000) {
+        return { type: 'simple', value: '无' };
+      }
+      return { type: 'simple', value: `[${value.start}, ${value.end}]` };
+    } else if (value.value !== undefined) {
+      // 处理 percentage 类型
+      if (value.type === 'percentage') {
+        return { type: 'simple', value: `${value.value}%` };
+      } else {
+        return { type: 'simple', value: value.value };
+      }
+    } else if (value.numerator !== undefined) {
+      return { type: 'simple', value: `${value.numerator}/${value.denominator}` };
+    } else {
+      // 处理 group 类型
+      const groupItems = [];
+      for (const [subKey, subValue] of Object.entries(value)) {
+        // 处理 group 中的 percentage 类型
+        let itemValue;
+        if (subValue.value !== undefined) {
+          itemValue = subValue.value;
+        } else if (subValue.numerator !== undefined) {
+          itemValue = `${subValue.numerator}/${subValue.denominator}`;
+        }
+        if (subValue.type === 'percentage') {
+          itemValue = `${itemValue}%`;
+        }
+        groupItems.push({
+          name: subKey,
+          value: itemValue
+        });
+      }
+      return { type: 'group', items: groupItems };
+    }
+  } else {
+    return { type: 'simple', value: value };
+  }
+}
+
+// 全选队伍
+const selectAllRobots = () => {
+  const newState = {}
+  robotIds.value.forEach(id => {
+    newState[id] = true
+  })
+  selectedRobotIds.value = newState
+}
+
+// 反选队伍
+const deselectAllRobots = () => {
+  const newState = {}
+  robotIds.value.forEach(id => {
+    newState[id] = false
+  })
+  selectedRobotIds.value = newState
+}
+
+// 加载快捷组
+const loadQuickGroups = () => {
+  const savedGroups = localStorage.getItem('frcQuickGroups')
+  if (savedGroups) {
+    quickGroups.value = JSON.parse(savedGroups)
+  }
+}
+
+// 保存快捷组
+const saveQuickGroup = () => {
+  if (!currentGroupName.value.trim()) return
+  
+  const selectedRobots = Object.keys(selectedRobotIds.value).filter(key => selectedRobotIds.value[key])
+  const newGroup = {
+    name: currentGroupName.value.trim(),
+    robots: selectedRobots
+  }
+  
+  quickGroups.value.push(newGroup)
+  localStorage.setItem('frcQuickGroups', JSON.stringify(quickGroups.value))
+  currentGroupName.value = ''
+}
+
+// 加载快捷组
+const loadQuickGroup = (group) => {
+  const newState = {}
+  robotIds.value.forEach(id => {
+    // 确保类型匹配，将id转换为字符串进行比较
+    newState[id] = group.robots.includes(id.toString())
+  })
+  selectedRobotIds.value = newState
+}
+
+// 删除快捷组
+const deleteQuickGroup = (index) => {
+  quickGroups.value.splice(index, 1)
+  localStorage.setItem('frcQuickGroups', JSON.stringify(quickGroups.value))
+}
+
+// 加载统计项schema
+const loadStatSchema = async () => {
+  request.get(`/api/stat-schema`).then((response) => {
+    statSchema.value = response.data
+  }).catch((error) => {
+    console.error('加载统计项schema失败:', error)
+  })
+}
+
+// 页面加载时获取可用数据
+onMounted(() => {
+  loadAvailableData()
+  loadStatSchema()
+  loadQuickGroups()
+})
+
+</script>
+
+<template>
+  <div class="analyse-page">
+    <h1>FRC 数据分析</h1>
+    
+    <div class="filter-container">
+      <div class="filter-section">
+        <h2>筛选条件</h2>
+        
+        <div class="filter-group">
+          <div class="filter-header">
+            <h3>队号</h3>
+            <div class="filter-actions">
+              <button class="action-btn" @click="selectAllRobots">全选</button>
+              <button class="action-btn" @click="deselectAllRobots">反选</button>
+            </div>
+          </div>
+          <div v-if="robotIds.length > 0">
+            <div class="custom-select-container">
+              <div class="custom-select-options">
+                <div 
+                  v-for="id in robotIds" 
+                  :key="id"
+                  class="custom-select-option"
+                  :class="{ selected: selectedRobotIds[id] }"
+                >
+                  <input 
+                    type="checkbox" 
+                    :id="`robot-${id}`" 
+                    v-model="selectedRobotIds[id]"
+                    @click.stop
+                  >
+                  <label :for="`robot-${id}`">{{ id }}</label>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div v-else class="loading">加载中队号...</div>
+        </div>
+        
+        <div class="filter-group">
+          <h3>比赛类型</h3>
+          <div v-if="matchTypes.length > 0">
+            <div class="custom-select-container">
+              <div class="custom-select-options">
+                <div 
+                  v-for="type in matchTypes" 
+                  :key="type"
+                  class="custom-select-option"
+                  :class="{ selected: selectedMatchTypes[type] }"
+                >
+                  <input 
+                    type="checkbox" 
+                    :id="`match-${type}`" 
+                    v-model="selectedMatchTypes[type]"
+                    @click.stop
+                  >
+                  <label :for="`match-${type}`">{{ type }}</label>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div v-else class="loading">加载中比赛类型...</div>
+        </div>
+        
+        <button 
+          class="get-data-btn" 
+          @click="getData" 
+          :disabled="loading || selectedRobotIds.length === 0 || selectedMatchTypes.length === 0"
+        >
+          {{ loading ? '获取中...' : '获取统计数据' }}
+        </button>
+      </div>
+      
+      <div class="right-panel">
+        <h2>快捷组</h2>
+        <div class="quick-group-section">
+          <div class="save-group">
+            <input 
+              type="text" 
+              v-model="currentGroupName" 
+              placeholder="输入快捷组名称" 
+              class="group-name-input"
+            >
+            <button class="save-group-btn" @click="saveQuickGroup" :disabled="!currentGroupName.trim()">
+              保存当前选择
+            </button>
+          </div>
+          <div class="group-list">
+            <div v-if="quickGroups.length === 0" class="no-groups">
+              暂无快捷组
+            </div>
+            <div v-else class="group-item" v-for="(group, index) in quickGroups" :key="index">
+              <div class="group-info">
+                <span class="group-name">{{ group.name }}</span>
+                <span class="group-count">{{ group.robots.length }} 个队伍</span>
+              </div>
+              <div class="group-actions">
+                <button class="load-group-btn" @click="loadQuickGroup(group)">加载</button>
+                <button class="delete-group-btn" @click="deleteQuickGroup(index)">删除</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="results-section">
+      <h2>统计结果</h2>
+      <div v-if="loading" class="loading">正在计算统计数据...</div>
+      <div v-else-if="results.length === 0" class="no-data">请选择筛选条件并点击获取数据</div>
+      <div v-else>
+        <div class="table-container">
+          <table class="stats-table">
+            <thead>
+              <tr>
+                <th>统计项</th>
+                <th v-for="robot in results" :key="robot['队号']">{{ robot['队号'] }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="statName in getStatNames()" :key="statName">
+                <td class="stat-name">
+                  <span>{{ statName }}</span>
+                </td>
+                <td v-for="robot in results" :key="robot['队号']">
+                  <template v-if="formatStatValue(robot[statName]).type === 'simple'">
+                    <div class="stat-value">{{ formatStatValue(robot[statName]).value }}</div>
+                    <div class="stat-rank">排名: {{ calculateRankings(statName)[robot['队号']] }}</div>
+                    <div v-if="robot[statName] && robot[statName].of_match" class="stat-of-match">场次: {{ robot[statName].of_match }}</div>
+                  </template>
+                  <template v-else-if="formatStatValue(robot[statName]).type === 'group'">
+                    <div class="group-item" v-for="(item, index) in formatStatValue(robot[statName]).items" :key="index">
+                      <div class="group-item-name">{{ item.name }}</div>
+                      <div class="group-item-value">{{ item.value }}</div>
+                      <div class="group-item-rank">排名: {{ calculateGroupItemRankings(statName, item.name)[robot['队号']] }}</div>
+                      <div v-if="robot[statName] && robot[statName][item.name] && robot[statName][item.name].of_match" class="group-item-of-match">场次: {{ robot[statName][item.name].of_match }}</div>
+                    </div>
+                  </template>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.analyse-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  background-color: #f0f2f5;
+  min-height: 100vh;
+  color: #333;
+}
+
+h1 {
+  text-align: center;
+  color: #2c3e50;
+  margin-bottom: 30px;
+  font-size: 28px;
+  font-weight: 600;
+}
+
+.filter-container {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 30px;
+}
+
+.filter-section {
+  flex: 0 0 300px;
+  background-color: white;
+  padding: 24px;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  border: 1px solid #eaeaea;
+}
+
+.right-panel {
+  flex: 1;
+  background-color: white;
+  padding: 24px;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  border: 1px solid #eaeaea;
+  min-height: 400px;
+  display: flex;
+  flex-direction: column;
+}
+
+.right-panel h2 {
+  margin-bottom: 24px;
+  color: #2c3e50;
+  font-size: 20px;
+  font-weight: 600;
+  border-bottom: 2px solid #4CAF50;
+  padding-bottom: 10px;
+}
+
+.quick-group-section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.save-group {
+  margin-bottom: 24px;
+  display: flex;
+  gap: 12px;
+}
+
+.group-name-input {
+  flex: 1;
+  padding: 10px 16px;
+  border: 1px solid #ced4da;
+  border-radius: 8px;
+  font-size: 14px;
+  transition: all 0.2s ease;
+}
+
+.group-name-input:focus {
+  outline: none;
+  border-color: #4CAF50;
+  box-shadow: 0 0 0 3px rgba(76, 175, 80, 0.1);
+}
+
+.save-group-btn {
+  padding: 10px 20px;
+  background-color: #4CAF50;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  transition: all 0.2s ease;
+}
+
+.save-group-btn:hover:not(:disabled) {
+  background-color: #45a049;
+}
+
+.save-group-btn:disabled {
+  background-color: #cccccc;
+  cursor: not-allowed;
+}
+
+.group-list {
+  flex: 1;
+  overflow-y: auto;
+  border: 1px solid #eaeaea;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.no-groups {
+  text-align: center;
+  padding: 40px;
+  color: #6c757d;
+  font-style: italic;
+}
+
+.group-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px;
+  border-bottom: 1px solid #eaeaea;
+  transition: all 0.2s ease;
+}
+
+.group-item:last-child {
+  border-bottom: none;
+}
+
+.group-item:hover {
+  background-color: #f8f9fa;
+  border-radius: 6px;
+}
+
+.group-info {
+  flex: 1;
+}
+
+.group-name {
+  display: block;
+  font-weight: 600;
+  color: #2c3e50;
+  margin-bottom: 4px;
+}
+
+.group-count {
+  font-size: 12px;
+  color: #6c757d;
+}
+
+.group-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.load-group-btn {
+  padding: 6px 12px;
+  background-color: #3498db;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: all 0.2s ease;
+}
+
+.load-group-btn:hover {
+  background-color: #2980b9;
+}
+
+.delete-group-btn {
+  padding: 6px 12px;
+  background-color: #e74c3c;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: all 0.2s ease;
+}
+
+.delete-group-btn:hover {
+  background-color: #c0392b;
+}
+
+.filter-section h2 {
+  margin-bottom: 24px;
+  color: #2c3e50;
+  font-size: 20px;
+  font-weight: 600;
+  border-bottom: 2px solid #4CAF50;
+  padding-bottom: 10px;
+}
+
+.filter-group {
+  margin-bottom: 24px;
+}
+
+.filter-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.filter-header h3 {
+  margin: 0;
+  color: #34495e;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.filter-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.action-btn {
+  padding: 6px 12px;
+  background-color: #f8f9fa;
+  color: #495057;
+  border: 1px solid #ced4da;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: all 0.2s ease;
+}
+
+.action-btn:hover {
+  background-color: #e9ecef;
+  border-color: #adb5bd;
+}
+
+.checkbox-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.checkbox-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background-color: #f8f9fa;
+  transition: all 0.2s ease;
+}
+
+.checkbox-item:hover {
+  background-color: #e9ecef;
+}
+
+.checkbox-item input[type="checkbox"] {
+  accent-color: #4CAF50;
+  width: 16px;
+  height: 16px;
+}
+
+.checkbox-item label {
+  color: #495057;
+  font-size: 14px;
+  cursor: pointer;
+  margin: 0;
+}
+
+.custom-select-container {
+  width: 100%;
+  border: 1px solid #ced4da;
+  border-radius: 8px;
+  background-color: white;
+  max-height: 200px;
+  overflow-y: auto;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.custom-select-options {
+  padding: 4px 0;
+}
+
+.custom-select-option {
+  display: flex;
+  align-items: center;
+  padding: 8px 16px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.custom-select-option:hover {
+  background-color: #f8f9fa;
+}
+
+.custom-select-option.selected {
+  background-color: #e8f5e9;
+  border-left: 4px solid #4CAF50;
+}
+
+.custom-select-option input[type="checkbox"] {
+  accent-color: #4CAF50;
+  width: 16px;
+  height: 16px;
+  margin-right: 10px;
+  cursor: pointer;
+}
+
+.custom-select-option label {
+  color: #495057;
+  font-size: 14px;
+  cursor: pointer;
+  margin: 0;
+  flex: 1;
+}
+
+.select-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #6c757d;
+  font-style: italic;
+}
+
+.get-data-btn {
+  background-color: #4CAF50;
+  color: white;
+  padding: 12px 24px;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 500;
+  transition: all 0.3s ease;
+  box-shadow: 0 2px 4px rgba(76, 175, 80, 0.3);
+}
+
+.get-data-btn:hover:not(:disabled) {
+  background-color: #45a049;
+  box-shadow: 0 4px 8px rgba(76, 175, 80, 0.4);
+  transform: translateY(-1px);
+}
+
+.get-data-btn:disabled {
+  background-color: #cccccc;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+.results-section {
+  background-color: white;
+  padding: 24px;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  border: 1px solid #eaeaea;
+}
+
+.results-section h2 {
+  margin-bottom: 24px;
+  color: #2c3e50;
+  font-size: 20px;
+  font-weight: 600;
+  border-bottom: 2px solid #4CAF50;
+  padding-bottom: 10px;
+}
+
+.loading {
+  text-align: center;
+  padding: 40px;
+  font-size: 18px;
+  color: #6c757d;
+  background-color: #f8f9fa;
+  border-radius: 8px;
+  margin: 20px 0;
+}
+
+.no-data {
+  text-align: center;
+  padding: 40px;
+  font-size: 16px;
+  color: #6c757d;
+  background-color: #f8f9fa;
+  border-radius: 8px;
+  margin: 20px 0;
+}
+
+.robot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.robot-card {
+  border: 1px solid #eaeaea;
+  border-radius: 12px;
+  padding: 24px;
+  background-color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  transition: all 0.3s ease;
+}
+
+.robot-card:hover {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+  transform: translateY(-2px);
+}
+
+.robot-header {
+  margin-bottom: 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #eaeaea;
+}
+
+.robot-header h3 {
+  margin: 0;
+  color: #2c3e50;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.robot-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px;
+}
+
+.detail-item {
+  padding: 12px;
+  border-radius: 8px;
+  background-color: #f8f9fa;
+  transition: all 0.2s ease;
+}
+
+.detail-item:hover {
+  background-color: #e9ecef;
+}
+
+.detail-label {
+  font-weight: 600;
+  color: #495057;
+  margin-right: 10px;
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+
+.detail-value {
+  color: #2c3e50;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.sub-detail {
+  margin-left: 20px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: #6c757d;
+  padding: 4px 0;
+}
+
+.table-container {
+  overflow-x: auto;
+  overflow-y: auto;
+  margin: 20px 0;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  max-height: 600px;
+}
+
+.stats-table {
+  width: auto;
+  border-collapse: collapse;
+  background-color: white;
+  table-layout: auto;
+}
+
+.stats-table th,
+.stats-table td {
+  padding: 12px 16px;
+  text-align: center;
+  border-bottom: 1px solid #eaeaea;
+}
+
+.stats-table th {
+  background-color: #f8f9fa;
+  font-weight: 600;
+  color: #2c3e50;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  white-space: nowrap;
+}
+
+.stats-table th:first-child,
+.stats-table td:first-child {
+  font-weight: 600;
+  background-color: #f8f9fa;
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  border-right: 1px solid #eaeaea;
+  text-align: center;
+  white-space: nowrap;
+  min-width: 150px;
+}
+
+.stats-table tr:hover {
+  background-color: #f8f9fa;
+}
+
+.stats-table tr:hover td:first-child {
+  background-color: #e8f5e9;
+}
+
+.group-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 8px;
+  background-color: #f0f8f0;
+  border-radius: 4px;
+}
+
+.group-item:last-child {
+  margin-bottom: 0;
+}
+
+.group-item-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #6c757d;
+  text-align: center;
+}
+
+.group-item-value {
+  font-size: 14px;
+  color: #2c3e50;
+  text-align: center;
+}
+
+.stat-value {
+  font-size: 14px;
+  color: #2c3e50;
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+.stat-rank {
+  font-size: 12px;
+  color: #6c757d;
+  text-align: center;
+  font-weight: 500;
+}
+
+.stat-of-match {
+  font-size: 11px;
+  color: #95a5a6;
+  text-align: center;
+  margin-top: 2px;
+}
+
+.group-item-rank {
+  font-size: 11px;
+  color: #6c757d;
+  text-align: center;
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.group-item-of-match {
+  font-size: 10px;
+  color: #95a5a6;
+  text-align: center;
+  margin-top: 2px;
+}
+
+@media (max-width: 768px) {
+  .analyse-page {
+    padding: 15px;
+  }
+  
+  .filter-section,
+  .results-section {
+    padding: 20px;
+  }
+  
+  .robot-details {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  
+  .checkbox-group {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  
+  .checkbox-item {
+    width: 100%;
+    padding: 8px 16px;
+  }
+  
+  h1 {
+    font-size: 24px;
+  }
+  
+  h2 {
+    font-size: 18px;
+  }
+}
+</style>
