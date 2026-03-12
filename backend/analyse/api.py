@@ -26,12 +26,13 @@ MATCH_TYPES = [
     "Practice"
 ]
 REGIONS = [
-    "Northern Lights"
+    "Northern Lights",
+    "Shanghai"
 ]
 
 
 # 收集所有可用的队号和比赛类型
-def collect_available_data():
+def collect_available_data(region=None):
     """
     从数据文件中收集所有可用的队号和比赛类型
     """
@@ -42,13 +43,25 @@ def collect_available_data():
         if owner in FIXED_USERS:
             for file in os.listdir(f"{data_path}/{owner}"):
                 if file.endswith(".json"):
-                    # 提取队号
+                    # 提取队号和地区
                     try:
                         # 文件名格式: 队号_地区_比赛类型_时间.json
                         parts = file.split("_")
                         if parts:
                             robot_id = int(parts[0])
-                            robot_ids.add(robot_id)
+                            # 检查地区是否匹配
+                            if region:
+                                # 地区名称可能包含下划线，需要重新组合
+                                region_parts = []
+                                i = 1
+                                while i < len(parts) and not parts[i].startswith("Q") and not parts[i].startswith("P"):
+                                    region_parts.append(parts[i])
+                                    i += 1
+                                file_region = "_".join(region_parts)
+                                if file_region == region:
+                                    robot_ids.add(robot_id)
+                            else:
+                                robot_ids.add(robot_id)
                     except:
                         pass
     
@@ -59,7 +72,8 @@ def get_available_data():
     """
     获取所有可用的队号和比赛类型
     """
-    robot_ids = collect_available_data()
+    region = request.args.get('region')
+    robot_ids = collect_available_data(region)
     return jsonify({
         'robot_ids': robot_ids,
         'match_types': MATCH_TYPES,

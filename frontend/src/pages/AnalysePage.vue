@@ -5,8 +5,10 @@ import { request } from '../utils/request'
 
 const robotIds = ref([])
 const matchTypes = ref([])
+const regions = ref([])
 const selectedRobotIds = ref({})
 const selectedMatchTypes = ref({})
+const selectedRegion = ref('')
 const results = ref([])
 const loading = ref(false)
 const quickGroups = ref([])
@@ -19,6 +21,7 @@ const loadAvailableData = async () => {
     const data = response.data
     robotIds.value = data.robot_ids
     matchTypes.value = data.match_types
+    regions.value = data.regions
     
     // 初始化选中状态字典
     const robotDict = {}
@@ -32,10 +35,39 @@ const loadAvailableData = async () => {
       matchTypeDict[type] = false
     })
     selectedMatchTypes.value = matchTypeDict
+    
+    // 初始化默认赛区
+    if (data.regions.length > 0 && !selectedRegion.value) {
+      selectedRegion.value = data.regions[0]
+    }
   }).catch((error) => {
     console.error('加载可用数据失败:', error)
   })
-}
+};
+
+// 加载指定赛区的可用队伍
+const loadRobotsByRegion = async () => {
+  if (!selectedRegion.value) return;
+  
+  request.get(`/api/available-data?region=${selectedRegion.value}`).then((response) => {
+    const data = response.data
+    robotIds.value = data.robot_ids
+    
+    // 重置选中状态字典
+    const robotDict = {}
+    data.robot_ids.forEach(id => {
+      robotDict[id] = false
+    })
+    selectedRobotIds.value = robotDict
+  }).catch((error) => {
+    console.error('加载赛区队伍失败:', error)
+  })
+};
+
+// 处理赛区选择变化
+const handleRegionChange = () => {
+  loadRobotsByRegion();
+};
 
 // 获取统计数据
 const getData = async () => {
@@ -55,7 +87,7 @@ const getData = async () => {
   request.post(`/api/statistics`, {
     robot_ids: selectedRobots,
     match_types: selectedMatchs,
-    regions: ['Northern Lights']
+    regions: [selectedRegion.value]
   }).then((response) => {
     const data = response.data
     results.value = data
@@ -139,10 +171,7 @@ const calculateRankings = (statName, reverse = undefined) => {
     if (b.value === null) return -1;
     return reverse ? a.value - b.value : b.value - a.value;
   });
-
-  if (reverse) {
-    console.log(reverse, values)
-  }
+  
   // 计算排名（支持并列）
   const rankings = {};
   let currentRank = 1;
@@ -359,144 +388,181 @@ onMounted(() => {
   <div class="analyse-page">
     <h1>FRC 数据分析</h1>
     
-    <div class="filter-container">
-      <div class="filter-section">
-        <h2>筛选条件</h2>
-        
-        <div class="filter-group">
-          <div class="filter-header">
-            <h3>队号</h3>
-            <div class="filter-actions">
-              <button class="action-btn" @click="selectAllRobots">全选</button>
-              <button class="action-btn" @click="deselectAllRobots">反选</button>
+    <div class="main-container">
+      <div class="left-section">
+        <!-- 筛选条件区域 -->
+        <div class="filter-section">
+          <h2>筛选条件</h2>
+          
+          <div class="filter-content">
+            <div class="filter-left">
+              <div class="filter-group">
+                <div class="filter-header">
+                  <h3>队号</h3>
+                  <div class="filter-actions">
+                    <button class="action-btn" @click="selectAllRobots">全选</button>
+                    <button class="action-btn" @click="deselectAllRobots">反选</button>
+                  </div>
+                </div>
+                <div v-if="robotIds.length > 0">
+                  <div class="custom-select-container">
+                    <div class="custom-select-options">
+                      <div 
+                        v-for="id in robotIds" 
+                        :key="id"
+                        class="custom-select-option"
+                        :class="{ selected: selectedRobotIds[id] }"
+                      >
+                        <input 
+                          type="checkbox" 
+                          :id="`robot-${id}`" 
+                          v-model="selectedRobotIds[id]"
+                          @click.stop
+                        >
+                        <label :for="`robot-${id}`">{{ id }}</label>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div v-else class="loading">加载中队号...</div>
+              </div>
+            </div>
+            
+            <div class="filter-right">
+              <div class="filter-group">
+                <h3>赛区</h3>
+                <div v-if="regions.length > 0">
+                  <div class="custom-select-container">
+                    <div class="custom-select-options">
+                      <div 
+                        v-for="region in regions" 
+                        :key="region"
+                        class="custom-select-option"
+                        :class="{ selected: selectedRegion === region }"
+                        @click="selectedRegion = region; handleRegionChange()"
+                      >
+                        <input 
+                          type="radio" 
+                          :id="`region-${region}`" 
+                          :value="region"
+                          v-model="selectedRegion"
+                          @click.stop
+                        >
+                        <label :for="`region-${region}`">{{ region }}</label>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div v-else class="loading">加载中赛区...</div>
+              </div>
+              
+              <div class="filter-group">
+                <h3>比赛类型</h3>
+                <div v-if="matchTypes.length > 0">
+                  <div class="custom-select-container">
+                    <div class="custom-select-options">
+                      <div 
+                        v-for="type in matchTypes" 
+                        :key="type"
+                        class="custom-select-option"
+                        :class="{ selected: selectedMatchTypes[type] }"
+                      >
+                        <input 
+                          type="checkbox" 
+                          :id="`match-${type}`" 
+                          v-model="selectedMatchTypes[type]"
+                          @click.stop
+                        >
+                        <label :for="`match-${type}`">{{ type }}</label>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div v-else class="loading">加载中比赛类型...</div>
+              </div>
             </div>
           </div>
-          <div v-if="robotIds.length > 0">
-            <div class="custom-select-container">
-              <div class="custom-select-options">
-                <div 
-                  v-for="id in robotIds" 
-                  :key="id"
-                  class="custom-select-option"
-                  :class="{ selected: selectedRobotIds[id] }"
-                >
-                  <input 
-                    type="checkbox" 
-                    :id="`robot-${id}`" 
-                    v-model="selectedRobotIds[id]"
-                    @click.stop
-                  >
-                  <label :for="`robot-${id}`">{{ id }}</label>
+          
+          <button 
+            class="get-data-btn" 
+            @click="getData" 
+            :disabled="loading || selectedRobotIds.length === 0 || selectedMatchTypes.length === 0"
+          >
+            {{ loading ? '获取中...' : '获取统计数据' }}
+          </button>
+        </div>
+        
+        <!-- 快捷组区域 -->
+        <div class="quick-group-section">
+          <h2>快捷组</h2>
+          <div class="quick-group-content">
+            <div class="save-group">
+              <input 
+                type="text" 
+                v-model="currentGroupName" 
+                placeholder="输入快捷组名称" 
+                class="group-name-input"
+              >
+              <button class="save-group-btn" @click="saveQuickGroup" :disabled="!currentGroupName.trim()">
+                保存当前选择
+              </button>
+            </div>
+            <div class="group-list">
+              <div v-if="quickGroups.length === 0" class="no-groups">
+                暂无快捷组
+              </div>
+              <div v-else class="group-item" v-for="(group, index) in quickGroups" :key="index">
+                <div class="group-info">
+                  <span class="group-name">{{ group.name }}</span>
+                  <span class="group-count">{{ group.robots.length }} 个队伍</span>
+                  <button class="load-group-btn" @click="loadQuickGroup(group)">加载</button>
+                  <button class="delete-group-btn" @click="deleteQuickGroup(index)">删除</button>
                 </div>
               </div>
             </div>
           </div>
-          <div v-else class="loading">加载中队号...</div>
         </div>
-        
-        <div class="filter-group">
-          <h3>比赛类型</h3>
-          <div v-if="matchTypes.length > 0">
-            <div class="custom-select-container">
-              <div class="custom-select-options">
-                <div 
-                  v-for="type in matchTypes" 
-                  :key="type"
-                  class="custom-select-option"
-                  :class="{ selected: selectedMatchTypes[type] }"
-                >
-                  <input 
-                    type="checkbox" 
-                    :id="`match-${type}`" 
-                    v-model="selectedMatchTypes[type]"
-                    @click.stop
-                  >
-                  <label :for="`match-${type}`">{{ type }}</label>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div v-else class="loading">加载中比赛类型...</div>
-        </div>
-        
-        <button 
-          class="get-data-btn" 
-          @click="getData" 
-          :disabled="loading || selectedRobotIds.length === 0 || selectedMatchTypes.length === 0"
-        >
-          {{ loading ? '获取中...' : '获取统计数据' }}
-        </button>
       </div>
       
-      <div class="right-panel">
-        <h2>快捷组</h2>
-        <div class="quick-group-section">
-          <div class="save-group">
-            <input 
-              type="text" 
-              v-model="currentGroupName" 
-              placeholder="输入快捷组名称" 
-              class="group-name-input"
-            >
-            <button class="save-group-btn" @click="saveQuickGroup" :disabled="!currentGroupName.trim()">
-              保存当前选择
-            </button>
-          </div>
-          <div class="group-list">
-            <div v-if="quickGroups.length === 0" class="no-groups">
-              暂无快捷组
+      <div class="right-section">
+        <div class="results-section">
+          <h2>统计结果</h2>
+          <div v-if="loading" class="loading">正在计算统计数据...</div>
+          <div v-else-if="results.length === 0" class="no-data">请选择筛选条件并点击获取数据</div>
+          <div v-else>
+            <div class="table-container">
+              <table class="stats-table">
+                <thead>
+                  <tr>
+                    <th>统计项</th>
+                    <th v-for="robot in results" :key="robot['队号']">{{ robot['队号'] }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="statName in getStatNames()" :key="statName">
+                    <td class="stat-name">
+                      <span>{{ statName }}</span>
+                    </td>
+                    <td v-for="robot in results" :key="robot['队号']">
+                      <template v-if="formatStatValue(robot[statName]).type === 'simple'">
+                        <div class="stat-value">{{ formatStatValue(robot[statName]).value }}</div>
+                        <div class="stat-rank">排名: {{ calculateRankings(statName)[robot['队号']] }}</div>
+                        <div v-if="robot[statName] && robot[statName].of_match" class="stat-of-match">场次: {{ robot[statName].of_match }}</div>
+                      </template>
+                      <template v-else-if="formatStatValue(robot[statName]).type === 'group'">
+                        <div class="group-item" v-for="(item, index) in formatStatValue(robot[statName]).items" :key="index">
+                          <div class="group-item-name">{{ item.name }}</div>
+                          <div class="group-item-value">{{ item.value }}</div>
+                          <div class="group-item-rank">排名: {{ calculateGroupItemRankings(statName, item.name)[robot['队号']] }}</div>
+                          <div v-if="robot[statName] && robot[statName][item.name] && robot[statName][item.name].of_match" class="group-item-of-match">场次: {{ robot[statName][item.name].of_match }}</div>
+                        </div>
+                      </template>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-            <div v-else class="group-item" v-for="(group, index) in quickGroups" :key="index">
-              <div class="group-info">
-                <span class="group-name">{{ group.name }}</span>
-                <span class="group-count">{{ group.robots.length }} 个队伍</span>
-              </div>
-              <div class="group-actions">
-                <button class="load-group-btn" @click="loadQuickGroup(group)">加载</button>
-                <button class="delete-group-btn" @click="deleteQuickGroup(index)">删除</button>
-              </div>
-            </div>
           </div>
-        </div>
-      </div>
-    </div>
-    
-    <div class="results-section">
-      <h2>统计结果</h2>
-      <div v-if="loading" class="loading">正在计算统计数据...</div>
-      <div v-else-if="results.length === 0" class="no-data">请选择筛选条件并点击获取数据</div>
-      <div v-else>
-        <div class="table-container">
-          <table class="stats-table">
-            <thead>
-              <tr>
-                <th>统计项</th>
-                <th v-for="robot in results" :key="robot['队号']">{{ robot['队号'] }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="statName in getStatNames()" :key="statName">
-                <td class="stat-name">
-                  <span>{{ statName }}</span>
-                </td>
-                <td v-for="robot in results" :key="robot['队号']">
-                  <template v-if="formatStatValue(robot[statName]).type === 'simple'">
-                    <div class="stat-value">{{ formatStatValue(robot[statName]).value }}</div>
-                    <div class="stat-rank">排名: {{ calculateRankings(statName)[robot['队号']] }}</div>
-                    <div v-if="robot[statName] && robot[statName].of_match" class="stat-of-match">场次: {{ robot[statName].of_match }}</div>
-                  </template>
-                  <template v-else-if="formatStatValue(robot[statName]).type === 'group'">
-                    <div class="group-item" v-for="(item, index) in formatStatValue(robot[statName]).items" :key="index">
-                      <div class="group-item-name">{{ item.name }}</div>
-                      <div class="group-item-value">{{ item.value }}</div>
-                      <div class="group-item-rank">排名: {{ calculateGroupItemRankings(statName, item.name)[robot['队号']] }}</div>
-                      <div v-if="robot[statName] && robot[statName][item.name] && robot[statName][item.name].of_match" class="group-item-of-match">场次: {{ robot[statName][item.name].of_match }}</div>
-                    </div>
-                  </template>
-                </td>
-              </tr>
-            </tbody>
-          </table>
         </div>
       </div>
     </div>
@@ -505,69 +571,106 @@ onMounted(() => {
 
 <style scoped>
 .analyse-page {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 20px;
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
   font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
   background-color: #f0f2f5;
-  min-height: 100vh;
   color: #333;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 h1 {
   text-align: center;
   color: #2c3e50;
-  margin-bottom: 30px;
   font-size: 28px;
   font-weight: 600;
+  height: 3vh;
 }
 
-.filter-container {
+.main-container {
   display: flex;
   gap: 20px;
-  margin-bottom: 30px;
+  height: 97vh;
+  padding: 20px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.left-section {
+  flex: 0 0 30%;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  overflow: hidden;
+}
+
+.right-section {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .filter-section {
-  flex: 0 0 300px;
   background-color: white;
   padding: 24px;
   border-radius: 12px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
   border: 1px solid #eaeaea;
+  flex: 0 0 auto;
 }
 
-.right-panel {
-  flex: 1;
-  background-color: white;
-  padding: 24px;
-  border-radius: 12px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-  border: 1px solid #eaeaea;
-  min-height: 400px;
+.filter-content {
   display: flex;
-  flex-direction: column;
+  gap: 20px;
+  margin-bottom: 20px;
 }
 
-.right-panel h2 {
-  margin-bottom: 24px;
-  color: #2c3e50;
-  font-size: 20px;
-  font-weight: 600;
-  border-bottom: 2px solid #4CAF50;
-  padding-bottom: 10px;
+.filter-left {
+  flex: 1;
+}
+
+.filter-right {
+  flex: 1;
 }
 
 .quick-group-section {
-  flex: 1;
+  background-color: white;
+  padding: 12px;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  border: 1px solid #eaeaea;
+  flex: 0 0 auto;
+  max-height: 220px;
   display: flex;
   flex-direction: column;
 }
 
-.save-group {
-  margin-bottom: 24px;
+.quick-group-content {
+  flex: 1;
   display: flex;
-  gap: 12px;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.group-list {
+  flex: 1;
+  overflow-y: auto;
+  border: 1px solid #eaeaea;
+  border-radius: 8px;
+  padding: 6px;
+  min-height: 0;
+  max-height: 140px;
+}
+
+.save-group {
+  margin-bottom: 12px;
+  display: flex;
+  gap: 8px;
 }
 
 .group-name-input {
@@ -586,15 +689,16 @@ h1 {
 }
 
 .save-group-btn {
-  padding: 10px 20px;
+  padding: 8px 16px;
   background-color: #4CAF50;
   color: white;
   border: none;
-  border-radius: 8px;
+  border-radius: 4px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 500;
   transition: all 0.2s ease;
+  white-space: nowrap;
 }
 
 .save-group-btn:hover:not(:disabled) {
@@ -625,9 +729,12 @@ h1 {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px;
+  padding: 6px 8px;
   border-bottom: 1px solid #eaeaea;
   transition: all 0.2s ease;
+  min-height: 32px;
+  height: auto;
+  flex-wrap: nowrap;
 }
 
 .group-item:last-child {
@@ -641,34 +748,43 @@ h1 {
 
 .group-info {
   flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .group-name {
-  display: block;
   font-weight: 600;
   color: #2c3e50;
-  margin-bottom: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .group-count {
-  font-size: 12px;
+  font-size: 11px;
   color: #6c757d;
+  white-space: nowrap;
 }
 
 .group-actions {
   display: flex;
-  gap: 8px;
+  gap: 4px;
+  align-items: center;
 }
 
 .load-group-btn {
-  padding: 6px 12px;
+  padding: 4px 8px;
   background-color: #3498db;
   color: white;
   border: none;
   border-radius: 4px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 11px;
   transition: all 0.2s ease;
+  white-space: nowrap;
 }
 
 .load-group-btn:hover {
@@ -676,14 +792,15 @@ h1 {
 }
 
 .delete-group-btn {
-  padding: 6px 12px;
+  padding: 4px 8px;
   background-color: #e74c3c;
   color: white;
   border: none;
   border-radius: 4px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 11px;
   transition: all 0.2s ease;
+  white-space: nowrap;
 }
 
 .delete-group-btn:hover {
@@ -857,6 +974,10 @@ h1 {
   border-radius: 12px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
   border: 1px solid #eaeaea;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .results-section h2 {
@@ -967,7 +1088,9 @@ h1 {
   margin: 20px 0;
   border-radius: 8px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  max-height: 600px;
+  flex: 1;
+  min-height: 0;
+  max-height: 76vh;
 }
 
 .stats-table {

@@ -154,7 +154,14 @@ class Analyst:
 
         for item, stage, stage_start_time in manager.nextActions():
             if item['type'] == 'release_ball':
-                robot_intermediate.shoot_cycle_times.append((item['last_timestamp'] / 1000.0 , item['timestamp'] / 1000.0, stage, item['moving'], item['defended'], stage_start_time / 1000.0))
+                robot_intermediate.shoot_cycle_times.append(
+                    (item['last_timestamp'] / 1000.0,
+                    item['timestamp'] / 1000.0,
+                    stage,
+                    item.get('moving', False) in (True, 'True', 'true'),
+                    item.get('defended', False) in (True, 'True', 'true'),
+                    stage_start_time / 1000.0)
+                )
                 if stage == 'win10':
                     robot_intermediate.win10_shoot.append((item['timestamp'] / 1000.0, stage_start_time / 1000.0, stage))
                 else:
