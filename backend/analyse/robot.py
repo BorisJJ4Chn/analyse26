@@ -27,7 +27,7 @@ class valueItem(statisticsItem):
     
     @property
     def __dict__(self):
-        return {self.name: {"value": f"{round(self.value, 2)}", "of_match": self.of_match, "type": "valueItem"}}
+        return {self.name: {"value": round(self.value, 2), "of_match": self.of_match, "type": "valueItem"}}
 
     def __lt__(self, other):
         if isinstance(other, (int, float)):
@@ -74,7 +74,7 @@ class fracItem(statisticsItem):
 
     @property
     def __dict__(self):
-        return {self.name: {"numerator": f"{round(self.numerator, 2)}", "denominator": f"{round(self.denominator, 2)}", "of_match": self.of_match, "type": "fracItem"}}
+        return {self.name: {"numerator": round(self.numerator, 2), "denominator": round(self.denominator, 2), "of_match": self.of_match, "type": "fracItem"}}
 
     def __lt__(self, other):
         if isinstance(other, (int, float)):
@@ -182,10 +182,10 @@ class Robot:
 
         self.team_number = of_team
 
-        self.shoot_cycle_length_sum = valueItem("得分cycle总时长")
-        self.num_shoot_cycles = valueItem("得分cycle总数")
-        self.medium_shoot_cycle_time = valueItem("得分cycle时长中位数", "inc")
-        self.eps = fracItem("EPS")
+        # self.shoot_cycle_length_sum = valueItem("得分cycle总时长")
+        # self.num_shoot_cycles = valueItem("得分cycle总数")
+        # self.medium_shoot_cycle_time = valueItem("得分cycle时长中位数", "inc")
+        # self.eps = fracItem("EPS")
         self.num_auto_win = fracItem("自动获胜场数")
         self.num_auto_climb_success_group = fracItemGroup("自动爬升成功次数", (
             fracItem("左"),
@@ -209,7 +209,7 @@ class Robot:
         ))
         self.min_first_auto_mid_collect_time = valueItem("自动最早碰中场堆时间", "inc")
         self.num_auto_collect_mid = fracItem("自动中场吸球次数")
-        self.first_auto_shoot_time = rangeItem("自动最早射球时间区间")
+        # self.first_auto_shoot_time = rangeItem("自动最早射球时间区间")
         self.set_out_position = valueItemGroup("起步位置", (
             valueItem("左洞"),
             valueItem("左坡"),
@@ -231,32 +231,41 @@ class Robot:
             valueItem('任意'),
             valueItem("无")
         ))
-        self.num_win10_shoot = fracItem("Win10射球次数")
-        self.lose35_first_shoot_time_medium = valueItem("Lose35首次射球时间中位数", "inc")
-        self.long_active_first_shoot_time_medium = valueItem("长Active首次射球时间中位数", "inc")
-        self.long_active_second_shoot_time_medium = valueItem("长Active第二次射球时间中位数", "inc")
-        self.long_active_have_second_shoot = fracItem("长Active有第二次射球次数")
-        self.num_active_final_three_seconds_shoot = fracItem("Active压哨射球次数")
-        self.ball_source = percentageItemGroup("球源占比", (
-            percentageItem("中场"),
-            percentageItem("家内"),
-            percentageItem("接人")
-        ))
-        self.shuttle_out_path = percentageItemGroup("出家路径占比", (
-            percentageItem("无"),
-            percentageItem("洞"),
-            percentageItem("坡")
-        ))
-        self.shuttle_back_path = percentageItemGroup("回家路径占比", (
-            percentageItem("无"),
-            percentageItem("洞"),
-            percentageItem("坡")
-        ))
-        self.moving_shoot = percentageItem("跑打占比")
-        self.defended_shoot = percentageItem("被防守占比")
-        self.defended_cycle_length_medium = fracItem("被防守cycle时长中位数/cycle时长中位数", "inc")
-        self.max_num_defended_cycle = valueItem("被防守cycle最大次数")
+        # self.num_win10_shoot = fracItem("Win10射球次数")
+        # self.lose35_first_shoot_time_medium = valueItem("Lose35首次射球时间中位数", "inc")
+        # self.long_active_first_shoot_time_medium = valueItem("长Active首次射球时间中位数", "inc")
+        # self.long_active_second_shoot_time_medium = valueItem("长Active第二次射球时间中位数", "inc")
+        # self.long_active_have_second_shoot = fracItem("长Active有第二次射球次数")
+        # self.num_active_final_three_seconds_shoot = fracItem("Active压哨射球次数")
+        # self.ball_source = percentageItemGroup("球源占比", (
+        #     percentageItem("中场"),
+        #     percentageItem("家内"),
+        #     percentageItem("接人")
+        # ))
+        # self.shuttle_out_path = percentageItemGroup("出家路径占比", (
+        #     percentageItem("无"),
+        #     percentageItem("洞"),
+        #     percentageItem("坡")
+        # ))
+        # self.shuttle_back_path = percentageItemGroup("回家路径占比", (
+        #     percentageItem("无"),
+        #     percentageItem("洞"),
+        #     percentageItem("坡")
+        # ))
+        # self.moving_shoot = percentageItem("跑打占比")
+        # self.defended_shoot = percentageItem("被防守占比")
+        # self.defended_cycle_length_medium = fracItem("被防守cycle时长中位数/cycle时长中位数", "inc")
+        # self.max_num_defended_cycle = valueItem("被防守cycle最大次数")
 
+        
+        self.avg_wall_post_count = valueItem("平均贴围栏/墙出手")
+        self.max_wall_post_count = valueItem("最大贴围栏/墙出手")
+        self.avg_tower_approach_count = valueItem("平均靠塔出手")
+        self.max_tower_approach_count = valueItem("最大靠塔出手")
+        self.avg_empty_ground_count = valueItem("平均空地出手")
+        self.max_empty_ground_count = valueItem("最大空地出手")
+        self.avg_hub_count = valueItem("平均hub下出手")
+        self.max_hub_count = valueItem("最大hub下出手")
         self.avg_push_home_count = valueItem("平均推球回家次数")
         self.max_push_home_count = valueItem("最大推球回家次数")
         self.avg_push_outpost_count = valueItem("平均推球进outpost次数")
@@ -265,10 +274,10 @@ class Robot:
         self.max_block_count = valueItem("最大阻挡路线/pin次数")
         self.avg_strike_opponent_count = valueItem("平均冲撞射球次数")
         self.max_strike_opponent_count = valueItem("最大冲撞射球次数")
-        self.avg_normal_foul_count = valueItem("平均普通犯规次数")
-        self.max_normal_foul_count = valueItem("最大普通犯规次数")
-        self.avg_tech_foul_count = valueItem("平均技术犯规次数")
-        self.max_tech_foul_count = valueItem("最大技术犯规次数")
+        # self.avg_normal_foul_count = valueItem("平均普通犯规次数")
+        # self.max_normal_foul_count = valueItem("最大普通犯规次数")
+        # self.avg_tech_foul_count = valueItem("平均技术犯规次数")
+        # self.max_tech_foul_count = valueItem("最大技术犯规次数")
         self.avg_mid_dribble_count = valueItem("平均中场运球次数")
         self.max_mid_dribble_count = valueItem("最大中场运球次数")
         self.avg_front_dribble_count = valueItem("平均前场运球次数")

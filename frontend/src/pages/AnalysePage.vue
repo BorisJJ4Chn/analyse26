@@ -14,6 +14,7 @@ const loading = ref(false)
 const quickGroups = ref([])
 const currentGroupName = ref('')
 const statSchema = ref([])
+const rankingsCache = ref({})
 
 // 加载可用数据
 const loadAvailableData = async () => {
@@ -81,12 +82,15 @@ const getData = async () => {
   
   // 提取选中的队号和比赛类型
   const selectedRobots = Object.keys(selectedRobotIds.value).filter(key => selectedRobotIds.value[key])
-  const selectedMatchs = Object.keys(selectedMatchTypes.value).filter(key => selectedMatchTypes.value[key])
+  const selectedMatches = Object.keys(selectedMatchTypes.value).filter(key => selectedMatchTypes.value[key])
+  
+  // 清除缓存
+  rankingsCache.value = {}
   
   loading.value = true
   request.post(`/api/statistics`, {
     robot_ids: selectedRobots,
-    match_types: selectedMatchs,
+    match_types: selectedMatches,
     regions: [selectedRegion.value]
   }).then((response) => {
     const data = response.data
@@ -135,40 +139,54 @@ const calculateRankings = (statName, reverse = undefined) => {
     reverse = getDefaultSort(statName);
   }
   
+  // 生成缓存键
+  const cacheKey = `${statName}_${reverse}`;
+  
+  // 检查缓存
+  if (rankingsCache.value[cacheKey]) {
+    return rankingsCache.value[cacheKey];
+  }
+  
   const values = results.value.map(robot => {
     const value = robot[statName];
+    let keyValue = null
     if (typeof value === 'object' && value !== null) {
-      if (value.type === 'rangeItem') {
-        return { id: robot['队号'], value: null, of_match: value.of_match };
-      } else if (value.value !== undefined) {
-        // 排除值为0的项
-        if (value.value === 0) {
-          return { id: robot['队号'], value: null, of_match: value.of_match };
+      if (value.type === 'valueItem') {
+        if (Math.abs(value.value) < 1e-6) {
+          if (reverse) {
+            keyValue = Infinity
+          } else {
+            keyValue = 0
+          }
         }
-        return { id: robot['队号'], value: value.value, of_match: value.of_match };
-      } else if (value.numerator !== undefined) {
-        if (value.denominator === 0) {
-          return { id: robot['队号'], value: -Infinity, of_match: value.of_match };
+        else {
+          keyValue = value.value
         }
-        const calculatedValue = value.numerator / value.denominator;
-        // 排除值为0的项
-        if (calculatedValue === 0) {
-          return { id: robot['队号'], value: null, of_match: value.of_match };
+      } else if (value.type === 'fracItem') {
+        if (Math.abs(value.numerator) < 1e-6) {
+          if (reverse) {
+            keyValue = Infinity
+          } else {
+            keyValue = 0
+          }
         }
-        return { id: robot['队号'], value: calculatedValue, of_match: value.of_match };
+        else if (Math.abs(value.denominator) < 1e-6) {
+          if (reverse) {
+            keyValue = Infinity
+          } else {
+            keyValue = 0
+          }
+        }
+        else {
+          keyValue = value.numerator / value.denominator;
+        }
       }
     }
-    // 排除值为0的项
-    if (value === 0) {
-      return { id: robot['队号'], value: null, of_match: null };
-    }
-    return { id: robot['队号'], value: value, of_match: null };
+    return { id: robot['队号'], value: keyValue, of_match: value.of_match };
   });
   
   // 排序
   values.sort((a, b) => {
-    if (a.value === null) return 1;
-    if (b.value === null) return -1;
     return reverse ? a.value - b.value : b.value - a.value;
   });
   
@@ -179,12 +197,12 @@ const calculateRankings = (statName, reverse = undefined) => {
   let sameValueCount = 0;
   
   values.forEach((item, index) => {
-    if (item.value === null) {
+    if (item.value === Infinity) {
       rankings[item.id] = null;
       return;
     }
     
-    if (item.value !== previousValue) {
+    if (Math.abs(item.value - previousValue) > 1e-6) {
       currentRank = index + 1 - sameValueCount;
       sameValueCount = 0;
     } else {
@@ -194,6 +212,9 @@ const calculateRankings = (statName, reverse = undefined) => {
     rankings[item.id] = currentRank;
     previousValue = item.value;
   });
+  
+  // 缓存结果
+  rankingsCache.value[cacheKey] = rankings;
   
   return rankings;
 };
@@ -205,37 +226,58 @@ const calculateGroupItemRankings = (statName, subKey, reverse = undefined) => {
     reverse = getDefaultSort(statName);
   }
   
+  // 生成缓存键
+  const cacheKey = `${statName}_${subKey}_${reverse}`;
+  
+  // 检查缓存
+  if (rankingsCache.value[cacheKey]) {
+    return rankingsCache.value[cacheKey];
+  }
+  
   const values = results.value.map(robot => {
     const value = robot[statName];
+    let keyValue = null
     if (typeof value === 'object' && value !== null) {
       const subValue = value[subKey];
       if (subValue) {
-        if (subValue.value !== undefined) {
-          // 排除值为0的项
+        if (subValue.type === 'valueItem') {
+          // 升序排序：0值给予无穷大的key值；降序排序：0值正常处理
           if (subValue.value === 0) {
-            return { id: robot['队号'], value: null, of_match: subValue.of_match };
+            if (reverse) {
+              keyValue = Infinity
+            } else {
+              keyValue = 0
+            }
+          } else {
+            keyValue = subValue.value
           }
-          return { id: robot['队号'], value: subValue.value, of_match: subValue.of_match };
-        } else if (subValue.numerator !== undefined) {
-          if (subValue.denominator === 0) {
-            return { id: robot['队号'], value: -Infinity, of_match: subValue.of_match };
+        } else if (subValue.type === 'fracItem') {
+          if (subValue.numerator === 0) {
+            if (reverse) {
+              keyValue = Infinity
+            } else {
+              keyValue = 0
+            }
+          } else if (subValue.denominator === 0) {
+            if (reverse) {
+              keyValue = Infinity
+            } else {
+              keyValue = 0
+            }
+          } else {
+            keyValue = subValue.numerator;
           }
-          const calculatedValue = subValue.numerator / subValue.denominator;
-          // 排除值为0的项
-          if (calculatedValue === 0) {
-            return { id: robot['队号'], value: null, of_match: subValue.of_match };
+          if (statName === '手动低杆成功次数') {
+            console.log(robot['队号'], keyValue, subValue)
           }
-          return { id: robot['队号'], value: calculatedValue, of_match: subValue.of_match };
         }
       }
     }
-    return { id: robot['队号'], value: null, of_match: null };
+    return { id: robot['队号'], value: keyValue, of_match: null };
   });
   
   // 排序
   values.sort((a, b) => {
-    if (a.value === null) return 1;
-    if (b.value === null) return -1;
     return reverse ? a.value - b.value : b.value - a.value;
   });
   
@@ -246,12 +288,12 @@ const calculateGroupItemRankings = (statName, subKey, reverse = undefined) => {
   let sameValueCount = 0;
   
   values.forEach((item, index) => {
-    if (item.value === null) {
+    if (item.value === Infinity) {
       rankings[item.id] = null;
       return;
     }
     
-    if (item.value !== previousValue) {
+    if (Math.abs(item.value - previousValue) > 1e-6) {
       currentRank = index + 1 - sameValueCount;
       sameValueCount = 0;
     } else {
@@ -261,6 +303,9 @@ const calculateGroupItemRankings = (statName, subKey, reverse = undefined) => {
     rankings[item.id] = currentRank;
     previousValue = item.value;
   });
+  
+  // 缓存结果
+  rankingsCache.value[cacheKey] = rankings;
   
   return rankings;
 };

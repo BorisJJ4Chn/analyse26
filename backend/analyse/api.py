@@ -9,18 +9,31 @@ app = Flask(__name__)
 CORS(app)  # 添加 CORS 支持
 
 # 固定的 users 列表
-FIXED_USERS = [
-    "huangzechun",
-    "jiyongxin",
-    "liangyuyao",
-    "luyuncheng",
-    "shiyuxuan",
-    "yaoruixin",
-    "zhangzimo",
-    "songyuda",
-    "gongguoer",
-    "maobingze"
-]
+FIXED_USERS = {
+    'Northern Lights': [
+        "huangzechun",
+        "jiyongxin",
+        "liangyuyao",
+        "luyuncheng",
+        "shiyuxuan",
+        "yaoruixin",
+        "zhangzimo",
+        "songyuda",
+        "gongguoer",
+        "maobingze"
+    ],
+    'Shanghai': [
+        'gengruiyang',
+        'caojuntao',
+        'gejiayin',
+        'maobingze',
+        'quzekai',
+        'yaoruixin', 
+        'yujiahan',
+        'weiziyuan',
+        'lvzhouxuan'
+    ]
+}
 MATCH_TYPES = [
     "Qualification",
     "Practice"
@@ -38,9 +51,13 @@ def collect_available_data(region=None):
     """
     data_path = os.path.abspath("data/raw")
     robot_ids = set()
-    
+
+    if not region:
+        return []
+
+    # 遍历所有用户目录
     for owner in os.listdir(data_path):
-        if owner in FIXED_USERS:
+        if owner in FIXED_USERS[region]:
             for file in os.listdir(f"{data_path}/{owner}"):
                 if file.endswith(".json"):
                     # 提取队号和地区
@@ -64,7 +81,6 @@ def collect_available_data(region=None):
                                 robot_ids.add(robot_id)
                     except:
                         pass
-    
     return sorted(robot_ids)
 
 @app.route('/api/available-data', methods=['GET'])
@@ -98,7 +114,7 @@ def get_statistics():
     # 创建 Analyst 对象
     conditions = {
         'robot_ids': list(map(int, robot_ids)),
-        'users': FIXED_USERS,
+        'users': sum((FIXED_USERS[region] for region in regions), []),
         'regions': regions,
         'match_types': match_types
     }
